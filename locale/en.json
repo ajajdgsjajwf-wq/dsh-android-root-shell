@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Android root channel",
+    "description": "Gives the model a UID 0 Android shell through a root daemon you authorize (default 127.0.0.1:48209, daemon runs as root). Before executing anything the daemon asks this plugin's review service: the android_root tool, token direct calls and the sudo/dsh-root shims cannot bypass it (fail-closed). Three templates: strict (brick and AI high-risk refused outright; AI low-risk follows the normal flow and a regex hit no longer opens a regex card), loose (brick refused; AI high-risk opens a normal confirmation card), none (no AI/risk review; expanded regex; only a regex hit opens a regex confirmation card). Without a usable AI API, strict/loose fall back to the expanded regex scope with a regex card. Also: payment-app guard, trust confirmation, one-time review tickets and an audit log. Cards: normal cards offer allow once / allow this turn / cancel; the none regex card offers allow once regex / allow regex this turn / disable review this turn / cancel; strict and loose cannot disable review. allowDirect=false blocks direct calls and removes the sudo/dsh-root shims. The package ships the root-daemon deployment files and a check script. by Skyfield."
+  }
+}

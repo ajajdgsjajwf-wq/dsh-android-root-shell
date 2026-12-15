@@ -1,0 +1,22 @@
+- insert:
+    - id: android-root-shell
+      name: dsh-android-root-shell
+      config:
+        port: 48209
+        token: CHANGE_ME_TO_A_LONG_RANDOM_TOKEN
+        allowBrickRisk: false
+        reviewMode: strict
+        allowDirect: false
+        reviewPort: 48210
+        guestShims: true
+        timeoutMs: 299000
+        maxOutputBytes: 4194304
+        stateFile: /sdcard/Download/DSH-Go/rootd/enabled
+        startTimeoutMs: 8000
+        stopDaemonOnDisable: true
+        aiReview:
+          enabled: false
+          baseUrl: https://api.deepseek.com
+          apiKey: ''
+          model: deepseek-flash
+          timeoutMs: 8000

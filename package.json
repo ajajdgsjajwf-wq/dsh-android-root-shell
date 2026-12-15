@@ -1,0 +1,51 @@
+{
+  "name": "dsh-android-root-shell",
+  "version": "1.0.0",
+  "description": "Android root (UID 0) shell for the model through a user-authorized root daemon. Mandatory daemon-side review for the tool, token direct calls and sudo/dsh-root shims; three review templates (strict / loose / none); AI brick/risk review with a regex fallback when no AI is available; regex and normal approval cards with turn grants; payment-app data guard always on; trust confirmation and audit log. Ships the root daemon deployment files.",
+  "type": "module",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "rootd.js",
+    "ai-review.js",
+    "risk.js",
+    "review-service.js",
+    "payment-guard.js",
+    "guest-shims.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "deploy/*",
+    "daemon/rootd-server",
+    "daemon/rootd-server.c",
+    "CHANGELOG.md",
+    "NOTICE.md",
+    "LICENSE",
+    "docs/*"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "test": "node test/run.mjs"
+  },
+  "engines": {
+    "dsh": "^0.3.0-rc.1"
+  },
+  "author": "Skyfield",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ajajdgsjajwf-wq/dsh-android-root-shell.git"
+  },
+  "homepage": "https://github.com/ajajdgsjajwf-wq/dsh-android-root-shell#readme",
+  "bugs": {
+    "url": "https://github.com/ajajdgsjajwf-wq/dsh-android-root-shell/issues"
+  }
+}
