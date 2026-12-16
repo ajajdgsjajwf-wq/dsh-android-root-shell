@@ -2,6 +2,8 @@
 
 > 作者：Skyfield
 
+> 演示视频（B站）：https://www.bilibili.com/video/BV1VLUGzhE5t
+
 给模型一个 UID 0 的 Android 命令通道：Cordis 插件 + root 守护进程 + 本地审查服务。**守护进程在执行任何命令前都会向插件审查服务请求审查**——`android_root` 工具、token 直连、`sudo` / `dsh-root` shim 都绕不过去（连不上/超时/异常一律拒绝，fail-closed）。
 
 > v1.0.0（2026-12-15）首个公开版；许可证 AGPL-3.0-only，致谢见 [NOTICE.md](NOTICE.md)，完整变更见 [CHANGELOG.md](CHANGELOG.md)。
