@@ -8,6 +8,12 @@
 
 > v1.0.0（2026-12-15）首个公开版；许可证 AGPL-3.0-only，致谢见 [NOTICE.md](NOTICE.md)，完整变更见 [CHANGELOG.md](CHANGELOG.md)。
 
+## 版本兼容
+
+- 需要 **DSH 0.3.0-rc.1 及以上**（`engines.dsh: ^0.3.0-rc.1`），对应 **DSH Go 1.9 及以上 / 2.0**。
+- **DSH Go 1.8.2 及更早** 使用 DSH 0.2.x 引擎（1.8.2 为 0.2.2-rc.1），插件管理器会报版本不兼容，**不能直接安装**。
+- 如果安装时提示版本不兼容或加载失败，请把 **本插件的公开 `.tgz`** 交给你的 AI，让它按你的 DSH 版本适配插件接口、重新打包后再导入。**不要发送本机配置、API key 或 root token**。也可以先升级到 DSH Go 1.9+ 再安装。
+
 ## 安装（公开版）
 
 - **DSH Go（Android）**：`设置 › 插件 › 插件市场` 搜索 `dsh-android-root-shell`；或把 `dsh-android-root-shell-1.0.0.tgz` 用 **从本地导入** 安装（仅 Android；必须是 `npm pack` 的 `.tgz`，包需声明 `dsh.bundle`）。
