@@ -34,5 +34,5 @@
 
 ## 链接
 
-- GitHub：`https://github.com/<your-github-user>/dsh-android-root-shell`
-- 问题反馈：`https://github.com/<your-github-user>/dsh-android-root-shell/issues`
+- GitHub：`https://github.com/ajajdgsjajwf-wq/dsh-android-root-shell`
+- 问题反馈：`https://github.com/ajajdgsjajwf-wq/dsh-android-root-shell/issues`
