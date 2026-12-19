@@ -79,11 +79,14 @@ export function createReviewService({ port, token, allowDirect, allowBrickRisk, 
     if (payment !== null) {
       return { allow: false, reviewedBy: 'payment', risk: 'high', reason: payment.reason }
     }
+    const mode = modeOf()
+    if (mode === 'custom') {
+      return { allow: false, reviewedBy: 'none', risk: 'none', reason: '自定义模板请使用 android_root 工具执行，直连和 shim 暂不接入自定义配置' }
+    }
     if (fastSafeReadOnly(command)) {
       return { allow: true, reviewedBy: 'fast', risk: 'none', review: '本地快速审查：只读命令' }
     }
     const policy = typeof getTurnPolicy === 'function' ? getTurnPolicy() : { allowRegex: false, noReview: false }
-    const mode = modeOf()
     // "Disable review this turn" exists only in the none template. Strict/loose
     // must never skip review, even if a stale/noReview grant somehow exists.
     if (policy.noReview === true && mode === 'none') {

@@ -2,7 +2,7 @@
   "name": "dsh-android-root-shell",
   "version": "2.0.0",
   "private": true,
-  "description": "Android Root 插件 2.0 正式版。通过用户授权的 root 守护进程提供 UID 0 命令通道；强制审查、strict/loose/none 模板、AI brick/risk 审查、正则回退、本轮授权卡、支付保护、信任与审计。包含 root 守护进程部署文件。",
+  "description": "Android Root 插件 2.0 正式版。模块负责 rootd 执行，插件负责请求、审查、卡片处理与审计；含高风险允许一次、本轮允许和自定义模板。",
   "type": "module",
   "exports": {
     ".": "./index.js",

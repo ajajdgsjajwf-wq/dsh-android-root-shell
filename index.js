@@ -40,6 +40,25 @@ const TRUST_PATH = join(HOME, 'android-root-shell.trusted.json')
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url))
 
 const APPROVAL_OPTIONS = ['允许一次', '本轮默认同意', '本轮允许', '取消']
+
+const CUSTOM_FEATURES = [
+  { key: 'ai', title: 'AI 审查', desc: '使用 AI 判断砖类和高风险' },
+  { key: 'regex', title: '正则审查', desc: '使用本地正则检查危险命令' },
+  { key: 'brick', title: '砖类拒绝', desc: '可能导致无法开机的命令直接拒绝' },
+  { key: 'highRisk', title: '高风险审查', desc: 'AI 或正则判高风险时处理' },
+  { key: 'normalCard', title: '普通卡', desc: '普通低风险命令是否需要确认卡' },
+  { key: 'highRiskCard', title: '高危卡', desc: '高风险命令是否需要确认卡' },
+  { key: 'allowTurn', title: '本轮允许', desc: '卡片是否提供本轮允许' },
+  { key: 'payment', title: '支付保护', desc: '拒绝支付应用数据读取' },
+  { key: 'trust', title: '信任卡', desc: '插件变更后要求确认信任' },
+  { key: 'fallback', title: 'AI 超时回退', desc: 'AI 失败时回退正则' },
+  { key: 'fastPath', title: '本地快速路径', desc: '只读命令跳过 AI' },
+  { key: 'audit', title: '审计日志', desc: '记录审查和执行结果' }
+]
+const CUSTOM_DEFAULTS = Object.fromEntries(CUSTOM_FEATURES.map((f) => [f.key, true]))
+CUSTOM_DEFAULTS.normalCard = false
+CUSTOM_DEFAULTS.allowOnce = true
+
 const REGEX_OPTIONS = ['允许一次正则', '本轮皆允许正则', '本轮不启用审查', '取消']
 
 /** Shared-storage switch the on-device supervisor polls: present = daemon runs. */
@@ -72,8 +91,19 @@ export function apply(ctx, config) {
   const configured = port >= 1 && port <= 65535 && token !== ''
   const allowBrickRisk = config?.allowBrickRisk === true
   /** Review template: none (no review, open), strict (regex hard floor), loose (AI may downgrade). */
-  const reviewMode = config?.reviewMode === 'none' || config?.reviewMode === 'loose' ? config.reviewMode : 'strict'
+  const reviewMode = ['none', 'loose', 'strict', 'custom'].includes(config?.reviewMode) ? config.reviewMode : 'strict'
   /** Allow direct daemon calls (still reviewed); false forces the android_root tool / cards. */
+  const customMode = reviewMode === 'custom'
+  const customPath = join(HOME, 'android-root-shell.custom.json')
+  let customFlags = { ...CUSTOM_DEFAULTS }
+  let customConfigured = false
+  try {
+    const loaded = JSON.parse(readFileSync(customPath, 'utf8'))
+    if (loaded && typeof loaded === 'object') {
+      for (const f of CUSTOM_FEATURES) if (typeof loaded[f.key] === 'boolean') customFlags[f.key] = loaded[f.key]
+      customConfigured = true
+    }
+  } catch {}
   const allowDirect = config?.allowDirect !== false
   /** Loopback port of the review service the root daemon calls before executing. */
   const reviewPort = Math.trunc(numberOr(config?.reviewPort, 48210))
@@ -278,6 +308,7 @@ export function apply(ctx, config) {
   }
 
   const audit = (entry) => {
+    if (customMode && customFlags.audit === false) return
     try {
       mkdirSync(HOME, { recursive: true })
       appendFileSync(LOG_PATH, `${JSON.stringify({ time: Date.now(), ...entry })}\n`)
@@ -357,16 +388,19 @@ export function apply(ctx, config) {
           question: '允许执行这条 Android root 命令吗？',
           detail: `身份：root（UID 0）\n${review.review}\n命令：${shown}`,
           options: [
+            { label: '允许一次', description: '只放行这条高风险命令' },
             { label: '本轮允许', description: '本轮剩余高风险命令不再弹卡片' },
             { label: '取消', description: '不执行这条命令' }
-          ]
+          ].filter((opt) => !(customMode && (
+            (opt.label === '本轮允许' && customFlags.allowTurn === false)
+          )))
         }],
         agent,
         signal: controller.signal
       })
       const item = answer?.answers?.[0]
       const choice = (item?.selected?.[0] ?? item?.custom ?? '').trim()
-      return choice === '本轮允许' ? choice : null
+      return (choice === '允许一次' || choice === '本轮允许') ? choice : null
     } catch (error) {
       debug(`normal card failed: ${String(error?.code ?? error?.message ?? error)}`)
       return null
@@ -424,6 +458,7 @@ export function apply(ctx, config) {
     const options = risky
       ? allowDirect
         ? [
+            { label: '允许一次', description: '只放行这条高风险命令' },
             { label: '本轮允许', description: '本轮剩余高风险命令不再弹卡片' },
             { label: '取消', description: '不执行这条命令' }
           ]
@@ -436,13 +471,19 @@ export function apply(ctx, config) {
           { label: '本轮默认同意', description: '本轮剩下的普通 root 命令不再询问（审查仍然运行）' },
           { label: '取消', description: '不执行这条命令' }
         ]
+    const filteredOptions = customMode
+      ? options.filter((opt) => {
+          if ((opt.label === '本轮允许' || opt.label === '本轮默认同意') && customFlags.allowTurn === false) return false
+          return true
+        })
+      : options
     const answer = await ctx.userQuestions.ask({
       questions: [{
         id: 'android-root-approve',
         header: 'Root 授权',
         question: '允许执行这条 Android root 命令吗？',
         detail: `身份：root（UID 0）\n${review.review}\n命令：${shown}`,
-        options
+        options: filteredOptions
       }],
       ...(exec.agent === undefined ? {} : { agent: exec.agent }),
       signal: exec.signal
@@ -450,6 +491,45 @@ export function apply(ctx, config) {
     const item = answer?.answers?.[0]
     const choice = (item?.selected?.[0] ?? item?.custom ?? '').trim()
     return APPROVAL_OPTIONS.includes(choice) ? choice : '拒绝'
+  }
+
+
+  /** Custom template: ask every review feature directly, then save. */
+  const ensureCustomSettings = async (agent) => {
+    if (!customMode || customConfigured) return true
+    for (const feature of CUSTOM_FEATURES) {
+      try {
+        const answer = await ctx.userQuestions.ask({
+          questions: [{
+            id: 'android-root-custom-' + feature.key,
+            header: '自定义审查',
+            question: feature.title,
+            detail: feature.desc,
+            options: [
+              { label: '开启', description: '启用这一项' },
+              { label: '关闭', description: '关闭这一项' }
+            ]
+          }],
+          agent
+        })
+        const item = answer?.answers?.[0]
+        const choice = (item?.selected?.[0] ?? item?.custom ?? '').trim()
+        if (choice !== '开启' && choice !== '关闭') return false
+        customFlags[feature.key] = choice === '开启'
+      } catch (error) {
+        debug(`custom card failed: ${String(error?.code ?? error?.message ?? error)}`)
+        return false
+      }
+    }
+    try {
+      mkdirSync(dirname(customPath), { recursive: true })
+      writeFileSync(customPath, JSON.stringify(customFlags, null, 2) + '\n', { mode: 0o600 })
+      customConfigured = true
+      return true
+    } catch (error) {
+      debug(`custom save failed: ${String(error?.code ?? error?.message ?? error)}`)
+      return false
+    }
   }
 
   /** One cheap round trip that proves the root daemon answers. */
@@ -532,7 +612,7 @@ export function apply(ctx, config) {
       }
 
       let trustedOnce = false
-      if (trustPending) {
+      if (trustPending && !(customMode && customFlags.trust === false)) {
         const trusted = await askTrust(exec).catch(() => false)
         if (!trusted) {
           audit({ agent: exec.agent.id, decision: 'trust-cancel', command })
@@ -542,12 +622,16 @@ export function apply(ctx, config) {
         trustedOnce = true
       }
 
+      if (customMode && !(await ensureCustomSettings(exec.agent))) {
+        return { ok: false, refused: true, exitCode: -1, output: '自定义模板配置被取消，命令没有执行。' }
+      }
+
       const conversationId = exec.agent.session?.id ?? exec.agent.id
       const currentTurn = turnToken(exec.agent)
       const turnAllowed = currentTurn !== null && allowedTurns.get(conversationId) === currentTurn
       const grant = grantFor(exec.agent)
 
-      const payment = paymentRefusal(command)
+      const payment = customMode && customFlags.payment === false ? null : paymentRefusal(command)
       if (payment !== null) {
         audit({ agent: exec.agent.id, decision: 'payment-deny', mode: reviewMode, command, reason: payment.reason })
         return {
@@ -585,9 +669,26 @@ export function apply(ctx, config) {
       } else {
         // Without a usable AI review (not configured / unreachable / error),
         // fall back to the expanded regex scope — the same scope as "none".
-        const fast = fastSafeReadOnly(command)
-        aiVerdict = fast ? null : await aiReview(command)
+        const fast = (!customMode || customFlags.fastPath !== false) && fastSafeReadOnly(command)
+        aiVerdict = (fast || (customMode && customFlags.ai === false)) ? null : await aiReview(command)
         staticReview = reviewCommand(command, { expanded: aiVerdict === null })
+        if (customMode) {
+          if (customFlags.regex === false) {
+            staticReview = { risk: 'none', brick: false, reasons: [], review: staticReview.review, hides: false, matches: [] }
+          }
+          if (customFlags.brick === false) {
+            staticReview.brick = false
+            if (aiVerdict !== null) aiVerdict.brick = false
+          }
+          if (customFlags.highRisk === false) {
+            staticReview.risk = 'none'
+            if (aiVerdict !== null) aiVerdict.risk = 'none'
+          }
+          if (customFlags.ai !== false && aiVerdict === null && customFlags.fallback === false) {
+            audit({ agent: exec.agent.id, decision: 'ai-unavailable', mode: reviewMode, command })
+            return { ok: false, refused: true, exitCode: -1, output: 'AI 审查不可用，自定义模板已关闭回退。' }
+          }
+        }
         // A brick verdict from either reviewer is final: no card, no
         // allowBrickRisk, no template can let it run.
         const brick = staticReview.brick || aiVerdict?.brick === true
@@ -636,8 +737,10 @@ export function apply(ctx, config) {
         }
       }
 
-      if (allowDirect && review.risk === 'none' && !regexGate) autoAllowed = true
+      const customNormalCard = customMode && customFlags.normalCard === true
+      if (allowDirect && review.risk === 'none' && !regexGate && !customNormalCard) autoAllowed = true
       if (allowDirect && review.risk !== 'none' && grant !== null && grant.allowHighRisk === true) autoAllowed = true
+      if (customMode && review.risk !== 'none' && customFlags.highRiskCard === false) autoAllowed = true
       let allowed = autoAllowed
       let decision = null
       if (autoAllowed) {
@@ -668,7 +771,7 @@ export function apply(ctx, config) {
         }
       } else if (!allowed) {
         const risky = review.risk !== 'none'
-        const canAuto = (trustedOnce || turnAllowed) && !risky
+        const canAuto = !customNormalCard && (trustedOnce || turnAllowed) && !risky
         if (canAuto) {
           allowed = true
           decision = trustedOnce ? 'trust-approve' : 'turn-allowed'
@@ -708,6 +811,7 @@ export function apply(ctx, config) {
       audit({
         agent: exec.agent.id,
         decision,
+        requestId: reviewRef,
         mode: reviewMode,
         risk: review.risk,
         brick: review.brick === true,
