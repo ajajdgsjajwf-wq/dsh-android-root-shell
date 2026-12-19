@@ -1,7 +1,6 @@
 {
   "name": "dsh-android-root-shell",
   "version": "2.0.0",
-  "private": true,
   "description": "Android Root 插件 2.0 正式版。模块负责 rootd 执行，插件负责请求、审查、卡片处理与审计；含高风险允许一次、本轮允许和自定义模板。",
   "type": "module",
   "exports": {
@@ -40,5 +39,13 @@
   "engines": {
     "dsh": "^0.3.0-rc.1"
   },
-  "author": "Skyfield"
+  "author": "Skyfield",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ajajdgsjajwf-wq/dsh-android-root-shell.git"
+  },
+  "homepage": "https://github.com/ajajdgsjajwf-wq/dsh-android-root-shell",
+  "bugs": {
+    "url": "https://github.com/ajajdgsjajwf-wq/dsh-android-root-shell/issues"
+  }
 }
