@@ -24,7 +24,7 @@
  */
 import net from 'node:net'
 import { randomBytes } from 'node:crypto'
-import { reviewCommand } from './risk.js'
+import { reviewCommand, fastSafeReadOnly } from './risk.js'
 import { paymentRefusal } from './payment-guard.js'
 
 const MAX_BYTES = 2 * 1024 * 1024
@@ -78,6 +78,9 @@ export function createReviewService({ port, token, allowDirect, allowBrickRisk, 
     const payment = paymentRefusal(command)
     if (payment !== null) {
       return { allow: false, reviewedBy: 'payment', risk: 'high', reason: payment.reason }
+    }
+    if (fastSafeReadOnly(command)) {
+      return { allow: true, reviewedBy: 'fast', risk: 'none', review: '本地快速审查：只读命令' }
     }
     const policy = typeof getTurnPolicy === 'function' ? getTurnPolicy() : { allowRegex: false, noReview: false }
     const mode = modeOf()
@@ -154,6 +157,10 @@ export function createReviewService({ port, token, allowDirect, allowBrickRisk, 
           reason: `严格审查：AI 判定高风险（${aiVerdict.reasons.join('；')}）：请改用 android_root 工具（allowBrickRisk=true 时可由你确认）`
         }
       }
+      // Loose: a previous high-risk turn grant skips the card.
+      if (policy.allowHighRisk === true) {
+        return { allow: true, reviewedBy: 'user', risk: 'high', review: '本轮允许高风险命令' }
+      }
       // Loose: let the user confirm on the normal (risky) card.
       const askCard = typeof askNormal === 'function' ? askNormal : null
       if (askCard === null) {
@@ -165,8 +172,8 @@ export function createReviewService({ port, token, allowDirect, allowBrickRisk, 
       } catch (error) {
         log?.(`review service: normal card failed: ${String(error?.message ?? error)}`)
       }
-      if (choice === '允许一次') {
-        return { allow: true, reviewedBy: 'user', risk: 'high', review: '用户确认高风险：允许一次' }
+      if (choice === '本轮允许' || choice === '允许一次') {
+        return { allow: true, reviewedBy: 'user', risk: 'high', review: `用户确认高风险：${choice}` }
       }
       return {
         allow: false, reviewedBy: 'ai', risk: 'high',
@@ -225,18 +232,20 @@ export function createReviewService({ port, token, allowDirect, allowBrickRisk, 
         return
       }
       const mode = modeOf()
+      const reviewStarted = Date.now()
       decideDirect(command).then((verdict) => {
+        const reviewMs = Date.now() - reviewStarted
         const reason = verdict.allow ? '' : oneLine(verdict.reason)
         if (!verdict.allow) {
           audit({
             source: 'direct', decision: 'direct-deny', mode, command,
-            risk: verdict.risk, brick: verdict.brick === true, reviewedBy: verdict.reviewedBy, reason
+            risk: verdict.risk, brick: verdict.brick === true, reviewedBy: verdict.reviewedBy, reason, reviewMs
           })
         } else {
           audit({
             source: 'direct', decision: 'direct-allow', mode, command,
             risk: verdict.risk, brick: verdict.brick === true, reviewedBy: verdict.reviewedBy,
-            reviewText: verdict.review
+            reviewText: verdict.review, reviewMs
           })
         }
         respond(socket, verdict.allow ? 'ALLOW' : `DENY ${reason}`)

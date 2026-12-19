@@ -1,7 +1,8 @@
 {
   "name": "dsh-android-root-shell",
-  "version": "1.0.0",
-  "description": "Android root (UID 0) shell for the model through a user-authorized root daemon. Mandatory daemon-side review for the tool, token direct calls and sudo/dsh-root shims; three review templates (strict / loose / none); AI brick/risk review with a regex fallback when no AI is available; regex and normal approval cards with turn grants; payment-app data guard always on; trust confirmation and audit log. Ships the root daemon deployment files.",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Android Root 插件 2.0 正式版。通过用户授权的 root 守护进程提供 UID 0 命令通道；强制审查、strict/loose/none 模板、AI brick/risk 审查、正则回退、本轮授权卡、支付保护、信任与审计。包含 root 守护进程部署文件。",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -39,13 +40,5 @@
   "engines": {
     "dsh": "^0.3.0-rc.1"
   },
-  "author": "Skyfield",
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/ajajdgsjajwf-wq/dsh-android-root-shell.git"
-  },
-  "homepage": "https://github.com/ajajdgsjajwf-wq/dsh-android-root-shell#readme",
-  "bugs": {
-    "url": "https://github.com/ajajdgsjajwf-wq/dsh-android-root-shell/issues"
-  }
+  "author": "Skyfield"
 }

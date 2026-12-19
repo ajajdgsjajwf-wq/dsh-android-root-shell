@@ -1,4 +1,4 @@
-# DSH Android root shell（`dsh-android-root-shell`）
+# DSH Android Root 插件 2.0 正式版（`dsh-android-root-shell`）
 
 > 作者：Skyfield
 
@@ -6,7 +6,7 @@
 
 给模型一个 UID 0 的 Android 命令通道：Cordis 插件 + root 守护进程 + 本地审查服务。**守护进程在执行任何命令前都会向插件审查服务请求审查**——`android_root` 工具、token 直连、`sudo` / `dsh-root` shim 都绕不过去（连不上/超时/异常一律拒绝，fail-closed）。
 
-> v1.0.0（2026-12-15）首个公开版；许可证 AGPL-3.0-only，致谢见 [NOTICE.md](NOTICE.md)，完整变更见 [CHANGELOG.md](CHANGELOG.md)。
+> v2.0.0 正式版（2026-12-19）；许可证 AGPL-3.0-only，致谢见 [NOTICE.md](NOTICE.md)，完整变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 版本兼容
 
@@ -16,7 +16,7 @@
 
 ## 安装（公开版）
 
-- **DSH Go（Android）**：`设置 › 插件 › 插件市场` 搜索 `dsh-android-root-shell`；或把 `dsh-android-root-shell-1.0.0.tgz` 用 **从本地导入** 安装（仅 Android；必须是 `npm pack` 的 `.tgz`，包需声明 `dsh.bundle`）。
+- **DSH Go（Android）**：`设置 › 插件 › 插件市场` 搜索 `dsh-android-root-shell`；或把 `dsh-android-root-shell-2.0.0.tgz` 用 **从本地导入** 安装（仅 Android；必须是 `npm pack` 的 `.tgz`，包需声明 `dsh.bundle`）。
 - 命令行/其他主机（发布到 npm 后）：`dsh plugin --profile web add dsh-android-root-shell`。
 - 安装后先做三件事：
   1. **部署 root 守护进程**（[`deploy/INSTALL.md`](deploy/INSTALL.md)）。**有 root 的 A 通道（Shizuku/Stellar root 模式）时可由 AI 自动部署，不需要 Termux**：见下面「A 通道自动部署」。**公开包里的 token 是占位符**：必须换成长随机串，并让守护进程使用同一个值（`/data/local/tmp/.mdns-token`，600）。

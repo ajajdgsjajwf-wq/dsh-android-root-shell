@@ -22,7 +22,7 @@ import { appendFileSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSyn
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { reviewCommand, formatMatches } from './risk.js'
+import { reviewCommand, formatMatches, fastSafeReadOnly } from './risk.js'
 import { createAiReviewer } from './ai-review.js'
 import { runRootCommand } from './rootd.js'
 import { createReviewService } from './review-service.js'
@@ -39,7 +39,7 @@ const LOG_PATH = join(HOME, 'android-root-shell.log')
 const TRUST_PATH = join(HOME, 'android-root-shell.trusted.json')
 const PLUGIN_DIR = dirname(fileURLToPath(import.meta.url))
 
-const APPROVAL_OPTIONS = ['允许一次', '本轮默认同意', '取消']
+const APPROVAL_OPTIONS = ['允许一次', '本轮默认同意', '本轮允许', '取消']
 const REGEX_OPTIONS = ['允许一次正则', '本轮皆允许正则', '本轮不启用审查', '取消']
 
 /** Shared-storage switch the on-device supervisor polls: present = daemon runs. */
@@ -48,8 +48,8 @@ const DEFAULT_STATE_FLAG = '/sdcard/Download/DSH-Go/rootd/enabled'
 const DESCRIPTION = [
   'Run a command in the real Android root shell (UID 0) of this phone through the user\'s own root daemon.',
   'Use it only for Android-level work the Ubuntu bash tool cannot do: /system or /data files, package manager, properties, services, Magisk/KernelSU state, device nodes.',
-  'Review templates: strict (brick and AI high-risk are refused outright; AI low-risk commands follow the normal flow; regex hits no longer open a regex card when AI is available; with allowBrickRisk=true an AI high-risk verdict becomes a normal card), loose (brick is refused; an AI high-risk verdict is confirmed on a normal card; AI low-risk follows the normal flow), none (no AI/risk review; expanded regex; only a regex hit needs a confirmation card; payment guard stays on). The root daemon asks this plugin for review before executing any command, including direct calls and the sudo/dsh-root shims. Commands judged likely to make the phone unbootable are refused outright in strict/loose, regardless of risk level. Without a usable AI API, strict/loose fall back to the expanded regex scope and a non-brick regex hit opens the regex confirmation card. Payment app data and tree-wide /data/data reads are always refused (payment guard).',
-  'Features: (1) the root daemon asks this plugin for review before executing anything; tool calls, token direct calls and the sudo/dsh-root shims all go through it (fail-closed). (2) Three review templates: strict / loose / none. (3) AI review judges two things: brick (phone unbootable) and risk; in strict/loose a brick verdict is always refused; without a usable AI API every template falls back to regex-only review with the expanded none-like scope. (4) Regex confirmation card (only in none, or in strict/loose when no AI review is available): shows the matched regexes and, if the API is available, the AI risk details; options: allow once regex / allow all regex this turn / cancel; only in none is there also a disable-review-this-turn option. (5) In strict/loose with AI available, regex hits no longer need a regex card: brick and strict AI high-risk are refused, loose AI high-risk uses a normal card, and AI low-risk commands follow the normal card/turn-consent flow. In none, and in strict/loose without AI, regex hits require the user click; direct calls get the same card, and if the card cannot be shown the direct call is refused and the tool path should be used. (6) Normal (non-regex) card: allow once / allow this turn / cancel; strict/loose cannot turn review off. (7) Disable review this turn exists only on the none regex card; in none it skips the remaining regex checks for the rest of the turn (including brick-pattern hits); the payment guard still blocks. Strict and loose never offer a way to disable review. (8) Connection choice: allowDirect=false means cards only — token direct calls and the sudo/dsh-root shims are refused and the shims are removed; allowDirect=true means cards + direct, where direct/shim calls are still reviewed and a regex hit pops the card. (9) Payment guard is always on. (10) Plugin or setting changes require the trust card. (11) Every decision is audited.',
+  'Review templates: strict (brick and AI high-risk are refused outright; AI low-risk commands follow the normal flow; regex hits no longer open a regex card when AI is available; with allowBrickRisk=true an AI high-risk verdict becomes a normal card), loose (brick is refused; an AI high-risk verdict uses a 本轮允许 card in cards+direct and a 允许一次 card in cards-only; AI low-risk follows the normal flow), none (no AI/risk review; expanded regex; only a regex hit needs a confirmation card; payment guard stays on). The root daemon asks this plugin for review before executing any command, including direct calls and the sudo/dsh-root shims. Commands judged likely to make the phone unbootable are refused outright in strict/loose, regardless of risk level. Without a usable AI API, strict/loose fall back to the expanded regex scope and a non-brick regex hit opens the regex confirmation card. Payment app data and tree-wide /data/data reads are always refused (payment guard).',
+  'Features: (1) the root daemon asks this plugin for review before executing anything; tool calls, token direct calls and the sudo/dsh-root shims all go through it (fail-closed). (2) Three review templates: strict / loose / none. (3) AI review judges two things: brick (phone unbootable) and risk; in strict/loose a brick verdict is always refused; without a usable AI API every template falls back to regex-only review with the expanded none-like scope. (4) Regex confirmation card (only in none, or in strict/loose when no AI review is available): shows the matched regexes and, if the API is available, the AI risk details; options: allow once regex / allow all regex this turn / cancel; only in none is there also a disable-review-this-turn option. (5) In strict/loose with AI available, regex hits no longer need a regex card: brick and strict AI high-risk are refused, loose AI high-risk uses a normal card, and AI low-risk commands follow the normal card/turn-consent flow. In none, and in strict/loose without AI, regex hits require the user click; direct calls get the same card, and if the card cannot be shown the direct call is refused and the tool path should be used. (6) Normal (non-regex) card: allow once / allow this turn / cancel; strict/loose cannot turn review off. (7) Disable review this turn exists only on the none regex card; in none it skips the remaining regex checks for the rest of the turn (including brick-pattern hits); the payment guard still blocks. Strict and loose never offer a way to disable review. (8) Connection choice: allowDirect=false means cards only — token direct calls and the sudo/dsh-root shims are refused and the shims are removed; allowDirect=true means cards + direct: normal low-risk commands execute without a card, while high-risk commands use a 本轮允许 card; brick and payment decisions still apply. Plain read-only pipelines use a local fast path without AI. (9) Payment guard is always on. (10) Plugin or setting changes require the trust card. (11) Every decision is audited.',
   'Superuser grant: if the root manager (KernelSU / Magisk / APatch) has not granted superuser yet (DSH Go / Termux / the daemon missing from its superuser list, or a pending authorization dialog), first ask the user to tap Allow / always allow themselves. If the user explicitly permits it, use the phone-control tools to tap Allow / always allow for them; otherwise hand off to the user. Do not tap payment, login or captcha dialogs.',
   'Prerequisite check: this plugin connects to the root daemon software on 127.0.0.1:48209 (the rootd-server binary, running as .mdns-helper with root; the plugin does not need Termux at runtime). It is launched by a root manager (KernelSU / Magisk / APatch) via /data/adb/service.d/00dsh-rootd.sh or by refresh.sh. Before use, check that the daemon is installed and running (process .mdns-helper, port 48209, /sdcard/Download/DSH-Go/rootd/rootd-server + refresh.sh + enabled, boot script). If missing, help the user deploy the bundled deploy/ files following deploy/INSTALL.md; Termux (com.termux) is only needed to run su for deployment/refresh — if Termux is missing give the F-Droid/GitHub download link, do not auto-install root managers.',
   'Setup guide for the model: 1) first recommend the user connect an AI review API (config aiReview, OpenAI-compatible); with it review = regex + AI risk details, without it every template falls back to expanded regex-only review and cards show only regexes. 2) Then ask the user to choose one of the three templates: strict (recommended; brick and AI high-risk are refused outright, AI low-risk follows the normal flow; regex hits alone no longer open a regex card), loose (brick is refused, AI high-risk is confirmed on a normal card), none (no AI/risk review; expanded regex hits need one regex confirmation, payment guard stays on). If no AI is available, strict/loose fall back to the expanded regex scope and a non-brick regex hit opens the regex card. 3) Then ask the user to choose the connection method: cards only (allowDirect=false; direct token calls and the sudo/dsh-root shims are blocked) or cards + direct (allowDirect=true; direct/shim calls are still reviewed).',
@@ -121,7 +121,7 @@ export function apply(ctx, config) {
 
   /** conversation id -> open turn start sequence allowed for this turn only. */
   const allowedTurns = new Map()
-  /** conversation id -> { turn, agent, allowRegex, noReview } (regex / no-review grants for this turn). */
+  /** conversation id -> { turn, agent, allowRegex, noReview, allowHighRisk } for this turn. */
   const turnGrants = new Map()
   /** Last live root agent seen in a tool call; used to show cards for direct/shim calls. */
   let lastAgent = null
@@ -235,11 +235,12 @@ export function apply(ctx, config) {
     const previous = turnGrants.get(conversationId)
     const grant = previous !== undefined && previous.turn === turn
       ? previous
-      : { turn, agent, allowRegex: false, noReview: false }
+      : { turn, agent, allowRegex: false, noReview: false, allowHighRisk: false }
     grant.agent = agent
     grant.turn = turn
     if (kind === 'allowRegex') grant.allowRegex = true
     if (kind === 'noReview') grant.noReview = true
+    if (kind === 'allowHighRisk') grant.allowHighRisk = true
     turnGrants.set(conversationId, grant)
     return true
   }
@@ -267,11 +268,13 @@ export function apply(ctx, config) {
     pruneGrants()
     let allowRegex = false
     let noReview = false
+    let allowHighRisk = false
     for (const grant of turnGrants.values()) {
       if (grant.allowRegex === true) allowRegex = true
       if (grant.noReview === true) noReview = true
+      if (grant.allowHighRisk === true) allowHighRisk = true
     }
-    return { allowRegex, noReview }
+    return { allowRegex, noReview, allowHighRisk }
   }
 
   const audit = (entry) => {
@@ -354,7 +357,7 @@ export function apply(ctx, config) {
           question: '允许执行这条 Android root 命令吗？',
           detail: `身份：root（UID 0）\n${review.review}\n命令：${shown}`,
           options: [
-            { label: '允许一次', description: '只放行这条高风险命令' },
+            { label: '本轮允许', description: '本轮剩余高风险命令不再弹卡片' },
             { label: '取消', description: '不执行这条命令' }
           ]
         }],
@@ -363,7 +366,7 @@ export function apply(ctx, config) {
       })
       const item = answer?.answers?.[0]
       const choice = (item?.selected?.[0] ?? item?.custom ?? '').trim()
-      return choice === '允许一次' ? choice : null
+      return choice === '本轮允许' ? choice : null
     } catch (error) {
       debug(`normal card failed: ${String(error?.code ?? error?.message ?? error)}`)
       return null
@@ -372,10 +375,12 @@ export function apply(ctx, config) {
     }
   }
 
-  const askNormalDirect = ({ command, review }) => {
+  const askNormalDirect = async ({ command, review }) => {
     const agent = pickAgent()
-    if (agent === null) return Promise.resolve(null)
-    return askNormal(agent, command, review)
+    if (agent === null) return null
+    const choice = await askNormal(agent, command, review)
+    if (choice === '本轮允许') setTurnGrant(agent, 'allowHighRisk')
+    return choice
   }
 
   // The daemon calls this service before every command it executes, so the
@@ -417,10 +422,15 @@ export function apply(ctx, config) {
     const shown = command.length > 1400 ? `${command.slice(0, 1400)}…` : command
     const risky = riskyOverride === true || review.risk !== 'none'
     const options = risky
-      ? [
-          { label: '允许一次', description: '只放行这一条高风险命令' },
-          { label: '取消', description: '不执行这条命令' }
-        ]
+      ? allowDirect
+        ? [
+            { label: '本轮允许', description: '本轮剩余高风险命令不再弹卡片' },
+            { label: '取消', description: '不执行这条命令' }
+          ]
+        : [
+            { label: '允许一次', description: '只放行这一条高风险命令' },
+            { label: '取消', description: '不执行这条命令' }
+          ]
       : [
           { label: '允许一次', description: '只放行这一条命令' },
           { label: '本轮默认同意', description: '本轮剩下的普通 root 命令不再询问（审查仍然运行）' },
@@ -548,6 +558,7 @@ export function apply(ctx, config) {
         }
       }
 
+      const reviewStarted = Date.now()
       let staticReview = { risk: 'none', brick: false, reasons: [], review: '', hides: false, matches: [] }
       let aiVerdict = null
       let review = staticReview
@@ -574,7 +585,8 @@ export function apply(ctx, config) {
       } else {
         // Without a usable AI review (not configured / unreachable / error),
         // fall back to the expanded regex scope — the same scope as "none".
-        aiVerdict = await aiReview(command)
+        const fast = fastSafeReadOnly(command)
+        aiVerdict = fast ? null : await aiReview(command)
         staticReview = reviewCommand(command, { expanded: aiVerdict === null })
         // A brick verdict from either reviewer is final: no card, no
         // allowBrickRisk, no template can let it run.
@@ -624,10 +636,15 @@ export function apply(ctx, config) {
         }
       }
 
+      if (allowDirect && review.risk === 'none' && !regexGate) autoAllowed = true
+      if (allowDirect && review.risk !== 'none' && grant !== null && grant.allowHighRisk === true) autoAllowed = true
       let allowed = autoAllowed
       let decision = null
       if (autoAllowed) {
-        if (grant !== null && grant.noReview === true && reviewMode === 'none') decision = 'turn-no-review'
+        if (allowDirect && trustPending === false && trustedOnce) decision = 'trust-approve'
+        else if (allowDirect && review.risk === 'none') decision = 'direct-allow'
+        else if (allowDirect && grant !== null && grant.allowHighRisk === true) decision = 'highrisk-turn'
+        else if (grant !== null && grant.noReview === true && reviewMode === 'none') decision = 'turn-no-review'
         else if (grant !== null && grant.allowRegex === true && staticReview.risk === 'high') decision = 'turn-regex-allowed'
         else if (reviewMode === 'none') decision = 'mode-none'
         else decision = trustedOnce ? 'trust-approve' : turnAllowed ? 'turn-allowed' : 'allow'
@@ -666,6 +683,10 @@ export function apply(ctx, config) {
           if (choice === '允许一次') {
             allowed = true
             decision = 'approve-once'
+          } else if (choice === '本轮允许') {
+            setTurnGrant(exec.agent, 'allowHighRisk')
+            allowed = true
+            decision = 'approve-highrisk-turn'
           } else if (choice === '本轮默认同意') {
             if (currentTurn !== null) allowedTurns.set(conversationId, currentTurn)
             allowed = true
@@ -677,10 +698,13 @@ export function apply(ctx, config) {
         }
       }
 
+      const reviewMs = Date.now() - reviewStarted
       // One-time ticket: the daemon asks the review service and consumes this
       // instead of re-running the review for a command the tool already cleared.
       const reviewRef = reviewService.issueRef(command)
+      const cmdStarted = Date.now()
       const result = await runRootCommand({ port, token, command, timeoutMs, maxBytes: maxOutputBytes, reviewRef })
+      const cmdMs = Date.now() - cmdStarted
       audit({
         agent: exec.agent.id,
         decision,
@@ -694,7 +718,9 @@ export function apply(ctx, config) {
         exitCode: result.exitCode,
         timedOut: result.timedOut,
         truncated: result.truncated,
-        error: result.error
+        error: result.error,
+        reviewMs,
+        cmdMs
       })
       return {
         ok: result.exitCode === 0 && result.error === undefined && result.timedOut !== true,

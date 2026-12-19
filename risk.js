@@ -75,6 +75,44 @@ function find(patterns, command) {
   return hits
 }
 
+
+// A deliberately small, conservative local fast path. It only recognizes a
+// plain pipeline of read-only commands and never interprets shell syntax.
+const FAST_READ_ONLY = new Set([
+  'cat', 'ls', 'stat', 'head', 'tail', 'grep', 'wc', 'du', 'df', 'ps', 'id',
+  'date', 'getprop', 'mount', 'dumpsys', 'logcat', 'find'
+])
+
+export function fastSafeReadOnly(command) {
+  const text = typeof command === 'string' ? command.trim() : ''
+  if (text === '' || /[\n\r]/.test(text)) return false
+  if (/[;&<>()$`\\"']/.test(text)) return false
+  if (/\/dev\/block\b/i.test(text)) return false
+  if (/\b(find)\b[^\n|]*\s-(delete|exec|execdir|ok)\b/i.test(text)) return false
+  const parts = text.split('|').map((part) => part.trim())
+  if (parts.length === 0 || parts.some((part) => part === '')) return false
+  for (const part of parts) {
+    const argv = part.split(/\s+/)
+    const rawCmd = argv[0]
+    const pathMatch = /^\/(?:system|system_ext|vendor|product|xbin)\/(?:bin\/)?([A-Za-z0-9._-]+)$/.exec(rawCmd)
+    const cmd = pathMatch ? pathMatch[1] : rawCmd
+    if (cmd === 'settings') {
+      if (argv[1] !== 'get' || argv.length < 4) return false
+      continue
+    }
+    if (cmd === 'content') {
+      if (argv[1] !== 'query') return false
+      continue
+    }
+    if (cmd === 'am') {
+      if (argv[1] !== 'get-current-user') return false
+      continue
+    }
+    if (!FAST_READ_ONLY.has(cmd)) return false
+  }
+  return true
+}
+
 /**
  * Review one command offline.
  * @param command - command destined for the Android root shell.

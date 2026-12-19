@@ -233,25 +233,37 @@ static void handle(int fd, const char *token, const char *shell, int active) {
   free(encoded);
 
   int devnull = open("/dev/null", O_RDONLY);
+  int outpipe[2];
+  if (pipe(outpipe) != 0) {
+    if (devnull >= 0) close(devnull);
+    free(command);
+    return;
+  }
   pid_t child = fork();
   if (child == 0) {
+    close(outpipe[0]);
     setpgid(0, 0);
     if (devnull >= 0) dup2(devnull, 0);
-    dup2(fd, 1);
-    dup2(fd, 2);
+    dup2(outpipe[1], 1);
+    dup2(outpipe[1], 2);
+    if (outpipe[1] > 2) close(outpipe[1]);
     if (devnull >= 0) close(devnull);
     char *argv[] = { (char *)shell, (char *)"-c", (char *)command, NULL };
     execv(argv[0], argv);
     _exit(127);
   }
   if (devnull >= 0) close(devnull);
+  close(outpipe[1]);
   if (child < 0) {
+    close(outpipe[0]);
     free(command);
     return;
   }
   setpgid(child, child);
 
   int status = 0;
+  int outfd = outpipe[0];
+  char outbuf[4096];
   for (;;) {
     pid_t done = waitpid(child, &status, WNOHANG);
     if (done == child) break;
@@ -263,16 +275,49 @@ static void handle(int fd, const char *token, const char *shell, int active) {
       status = 0;
       break;
     }
-    struct pollfd pfd;
-    pfd.fd = fd;
-    pfd.events = POLLIN;
-    int ready = poll(&pfd, 1, 200);
-    if (ready > 0 && (pfd.revents & (POLLHUP | POLLERR | POLLNVAL))) {
-      kill(child, SIGKILL);
-      kill(-child, SIGKILL);
-      waitpid(child, &status, 0);
-      break;
+    struct pollfd pfds[2];
+    pfds[0].fd = outfd;
+    pfds[0].events = POLLIN;
+    pfds[1].fd = fd;
+    pfds[1].events = POLLIN;
+    int ready = poll(pfds, 2, 200);
+    if (ready > 0) {
+      if (outfd >= 0 && (pfds[0].revents & (POLLIN | POLLHUP | POLLERR))) {
+        ssize_t n = read(outfd, outbuf, sizeof(outbuf));
+        if (n > 0) {
+          if (write_all(fd, outbuf, (size_t)n) != 0) {
+            kill(child, SIGKILL);
+            kill(-child, SIGKILL);
+            waitpid(child, &status, 0);
+            close(outfd);
+            outfd = -1;
+            break;
+          }
+        } else if (n == 0 || (n < 0 && errno != EINTR)) {
+          close(outfd);
+          outfd = -1;
+        }
+      }
+      if (pfds[1].revents & (POLLHUP | POLLERR | POLLNVAL)) {
+        kill(child, SIGKILL);
+        kill(-child, SIGKILL);
+        waitpid(child, &status, 0);
+        close(outfd);
+        outfd = -1;
+        break;
+      }
     }
+  }
+  if (outfd >= 0) {
+    for (;;) {
+      ssize_t n = read(outfd, outbuf, sizeof(outbuf));
+      if (n > 0) {
+        if (write_all(fd, outbuf, (size_t)n) != 0) break;
+      } else if (n == 0 || (n < 0 && errno != EINTR)) {
+        break;
+      }
+    }
+    close(outfd);
   }
   // No persistent background work: after the command's shell exits, any child
   // left in its process group is killed, mirroring the app's Android Shell.

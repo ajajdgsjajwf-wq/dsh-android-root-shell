@@ -118,7 +118,7 @@ export function createAiReviewer(aiConfig, log) {
         body: JSON.stringify({
           model,
           temperature: 0,
-          max_tokens: 600,
+          max_tokens: 400,
           response_format: { type: 'json_object' },
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },

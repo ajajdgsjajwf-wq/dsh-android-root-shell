@@ -48,8 +48,8 @@ check('strict AI: brick -> DENY', await ask('rm -rf /system'), true)
 check('strict AI: no cards asked for AI high/brick', askedNormal === 0 && askedRegex === 0, true)
 mode = 'loose'; aiOn = true
 check('loose AI: regex hit + AI safe -> ALLOW', await ask('echo $(date)'), false)
-normalChoice = '允许一次'
-check('loose AI: AI high -> normal card allows', await ask('echo AIHIGH'), false)
+normalChoice = '本轮允许'
+check('loose AI: AI high -> turn card allows', await ask('echo AIHIGH'), false)
 check('loose AI: normal card asked', askedNormal === 1, true)
 normalChoice = null
 check('loose AI: AI high + cancel -> DENY', await ask('echo AIHIGH'), true)
